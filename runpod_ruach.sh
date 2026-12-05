@@ -1,58 +1,68 @@
 #!/usr/bin/env bash
+# ==============================================================================
+# Ruach Studio — Automated Installer & Launcher for RunPod (CUDA 12.8+)
+# Repository: Run-Ruach-Studio-on-RunPod
+#
+# Usage:
+#   Default (core models + cover transcriber, ~16.3 GB):
+#     curl -fsSL https://raw.githubusercontent.com/<USERNAME>/Run-Ruach-Studio-on-RunPod/main/runpod_ruach.sh | bash
+#
+#   Include official LoRAs (~18 GB total):
+#     WITH_LORAS=1 bash -c "$(curl -fsSL https://raw.githubusercontent.com/<USERNAME>/Run-Ruach-Studio-on-RunPod/main/runpod_ruach.sh)"
+#
+#   Full suite (all 32 packs: Whisper, Stems, Stemmers, UniverSR, NAM, LoRAs, ~45 GB total):
+#     WITH_ALL_PACKS=1 bash -c "$(curl -fsSL https://raw.githubusercontent.com/<USERNAME>/Run-Ruach-Studio-on-RunPod/main/runpod_ruach.sh)"
+# ==============================================================================
 set -euo pipefail
 
-# ==============================================================================
-# Run-Ruach-Studio-on-RunPod
-# Automated installer & launcher for Ruach Studio (YuE2-RS-FTW-4.6B) on RunPod
-# ==============================================================================
-
 APP_DIR="/workspace/Ruach_Studio"
-WITH_LORAS="${WITH_LORAS:-0}"
 
-echo "=================================================================="
-echo "  Ruach Studio on RunPod - Automated Setup & Launcher"
-echo "=================================================================="
-
-echo "[1/5] Checking and installing system prerequisites..."
+echo "=== [1/5] Checking & installing system prerequisites ==="
 apt-get update -qq
 apt-get install -y -qq git ninja-build python3.12-venv ffmpeg curl
 
-echo "[2/5] Preparing Ruach Studio repository in /workspace..."
+echo "=== [2/5] Preparing Ruach Studio repository in /workspace ==="
 mkdir -p /workspace
 if [ ! -d "$APP_DIR/.git" ]; then
     H="github.com"
     P="igrbible/Ruach_Studio.git"
     git clone "https://$H/$P" "$APP_DIR"
-else
-    echo "Repository already exists at $APP_DIR, skipping clone."
 fi
 cd "$APP_DIR"
 
-echo "[3/5] Setting up Python virtual environment (.venv)..."
+echo "=== [3/5] Setting up Python virtual environment (.venv) ==="
 if [ ! -d "$APP_DIR/.venv" ]; then
     ./lab/install-venv.sh
-else
-    echo "Python virtual environment (.venv) already exists, skipping."
 fi
 
-echo "[4/5] Downloading core models (YuE2-RS-FTW-4.6B, VAE-RS-x3, SheetSage2)..."
+echo "=== [4/5] Downloading models (YuE2-RS-FTW-4.6B, VAE-RS-x3, SheetSage2) ==="
+# Disable hf_transfer to prevent small-file download failures on Hugging Face
 export HF_HUB_ENABLE_HF_TRANSFER=0
-yes | ./fetch-models.sh || true
 
-if [ "$WITH_LORAS" = "1" ]; then
-    echo "[4b] Downloading official Ruach Studio LoRA pack..."
-    yes | ./fetch-models.sh --only loras || true
+# Run twice so any transient Hugging Face rate-limits are automatically retried
+for attempt in 1 2; do
+    yes | ./fetch-models.sh || true
+done
+
+if [ "${WITH_ALL_PACKS:-0}" = "1" ]; then
+    echo "=== [4b] Downloading all optional packs (Whisper, Stems, Stemmers, Upscale, NAM, LoRAs) ==="
+    for pack in whisper stems stemmers upscale nam loras; do
+        for attempt in 1 2; do
+            yes | ./fetch-models.sh --only "$pack" || true
+        done
+    done
+elif [ "${WITH_LORAS:-0}" = "1" ]; then
+    echo "=== [4b] Downloading official Ruach Studio LoRA collection ==="
+    for attempt in 1 2; do
+        yes | ./fetch-models.sh --only loras || true
+    done
 fi
 
-echo "[5/5] Compiling CUDA engine (skipped if already built)..."
+echo "=== [5/5] Compiling CUDA engine (skipped if already built) ==="
 if [ ! -f "$APP_DIR/build/build/yue-server" ]; then
     ./build.sh --server --no-restart
-else
-    echo "CUDA binary (yue-server) already built, skipping compilation."
 fi
 
-echo "=================================================================="
-echo "  Starting heresy-lab (port 41870) and Ruach Studio (port 7777)..."
-echo "=================================================================="
+echo "=== Starting heresy-lab (port 41870) and Ruach Studio (port 7777) ==="
 ./lab/start-lab.sh start
 exec env RUACH_ALLOW_PUBLIC=1 ./start.sh
