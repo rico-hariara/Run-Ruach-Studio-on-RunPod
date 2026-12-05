@@ -1,50 +1,70 @@
 # Run-Ruach-Studio-on-RunPod
 
-One-command automated installer and launcher for **[Ruach Studio](https://github.com/igrbible/Ruach_Studio)** (featuring **YuE2-RS-FTW-4.6B**, **YuE2-VAE-RS-x3**, **SheetSage2** audio-to-song cover transcription, and **Heresy Lab**) on **RunPod GPU Pods**.
+One-command automated setup and launcher for running **[Ruach Studio](https://github.com/igrbible/Ruach_Studio)** (featuring **`YuE2-RS-FTW-4.6B`**, **`YuE2-VAE-RS-x3`**, and **`SheetSage2`** audio-to-song covers) on **RunPod GPU Pods**.
 
-## Recommended RunPod Pod Configuration
+The script is fully **idempotent** and stores all environments, models, and compiled CUDA binaries inside `/workspace/Ruach_Studio`:
+* **First run:** Installs system build tools, clones Ruach Studio, sets up `.venv`, downloads the core models (~16.3 GB) with automatic retry protection, compiles the CUDA engine for your GPU, and launches the web UI on port **`7777`**.
+* **Subsequent restarts:** Skips installation and compilation, starting both `heresy-lab` and the studio server in seconds.
+
+---
+
+## 1. Recommended RunPod Pod Configuration
 
 | Setting | Recommended Value | Notes |
 | :--- | :--- | :--- |
-| **Instance Type** | **GPU Pod** | Do not use Serverless |
-| **GPU** | **RTX 3090** or **RTX 4090** (24 GB VRAM) | Minimum 12 GB VRAM recommended; 24 GB ideal for `YuE2-RS-FTW-4.6B` |
-| **Container Image** | `runpod/pytorch:2.2.0-cu1281-torch280-ubuntu2404` | Includes CUDA 12.8.1 toolkit (`nvcc`) and Ubuntu 24.04 |
-| **Host CUDA Filter** | **12.8** or higher | Prevents host driver mismatch |
-| **Volume / Container Disk** | **50 GB – 70 GB** (mounted at `/workspace`) | Core models take ~16 GB; `.venv` takes ~8 GB |
-| **Expose HTTP Ports** | **`7777, 8888`** | `7777` is the Ruach Studio Web UI; `8888` is JupyterLab |
+| **Instance Type** | **GPU Pod** | Do not use Serverless. |
+| **GPU** | **RTX 3090** or **RTX 4090** (24 GB VRAM) | Comfortably runs `YuE2-RS-FTW-4.6B` (`Q8_0`) and `YuE2-3B` (`BF16`). |
+| **Container Image** | `runpod/pytorch:2.2.0-cu1281-torch280-ubuntu2404` | Includes CUDA 12.8.1 toolkit (`nvcc`), PyTorch 2.8.0, and Python 3.12. |
+| **Host CUDA Filter** | **12.8** or higher | Prevents driver mismatch errors during CUDA kernel compilation. |
+| **Container / Volume Disk** | **50 GB** (Core) / **75+ GB** (Full Packs) | Mounted at `/workspace` to persist files across Pod stops/restarts. |
+| **Expose HTTP Ports** | `8888, 7777` | **`7777`** is the Ruach Studio Web UI; `8888` is JupyterLab. |
 
 ---
 
-## Quick Start
+## 2. Quick Start (Web Terminal)
 
-### Option 1: One-Line Terminal Launch
-1. Deploy your RunPod GPU Pod with port **`7777`** exposed in **Expose HTTP Ports**.
-2. Open the **Web Terminal** and run:
-   ```bash
-   curl -fsSL https://raw.githubusercontent.com/<USERNAME>/Run-Ruach-Studio-on-RunPod/main/runpod_ruach.sh | bash
-   ```
-   *(Optional) To also download the official Ruach Studio voice & instrument LoRA pack automatically, run:*
-   ```bash
-   curl -fsSL https://raw.githubusercontent.com/<USERNAME>/Run-Ruach-Studio-on-RunPod/main/runpod_ruach.sh | WITH_LORAS=1 bash
-   ```
-3. Once the logs show `The Studio's port: 7777`, go to your RunPod dashboard, click **Connect**, and open **HTTP Service [Port 7777]**.
+> **Note:** Replace `<USERNAME>` with your GitHub username before running.
 
-### Option 2: Zero-Click Auto-Start on Pod Boot
-To make Ruach Studio automatically install (on first boot) and launch every time you start or restart your Pod:
-1. Open your Pod settings (**Edit Pod**) in RunPod.
-2. Set **Docker Command** to:
+### Option A: Core Installation (~16.3 GB)
+Includes `YuE2-RS-FTW-4.6B-Q8_0`, `YuE2-3B-BF16`, `YuE2-VAE-RS-x3`, and `SheetSage2` + `MERT-v2` (for recording-to-song covers):
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/<USERNAME>/Run-Ruach-Studio-on-RunPod/main/runpod_ruach.sh | bash
+```
+
+### Option B: Core + Official LoRAs (~18 GB)
+Includes everything in Option A plus Ruach Studio's built-in vocal and instrument LoRAs:
+
+```bash
+WITH_LORAS=1 bash -c "$(curl -fsSL https://raw.githubusercontent.com/<USERNAME>/Run-Ruach-Studio-on-RunPod/main/runpod_ruach.sh)"
+```
+
+### Option C: Full Suite (~45 GB — Requires 75+ GB Disk)
+Downloads all optional packs (`whisper`, `stems`, `stemmers`, `upscale`, `nam`, and `loras`):
+
+```bash
+WITH_ALL_PACKS=1 bash -c "$(curl -fsSL https://raw.githubusercontent.com/<USERNAME>/Run-Ruach-Studio-on-RunPod/main/runpod_ruach.sh)"
+```
+
+Once the terminal displays `The Studio's port: 7777`, open your RunPod dashboard, click **Connect**, and select **HTTP Service [Port 7777]**.
+
+---
+
+## 3. Zero-Click Auto-Start on Pod Boot (Optional)
+
+To automatically launch Ruach Studio whenever the Pod boots or restarts without opening the terminal:
+
+1. Open your Pod settings in RunPod (**Edit Pod**).
+2. Set the **Docker Command** field to:
    ```bash
    bash -c "/start.sh & sleep 5 && curl -fsSL https://raw.githubusercontent.com/<USERNAME>/Run-Ruach-Studio-on-RunPod/main/runpod_ruach.sh | bash"
    ```
-3. Save and start the Pod.
+3. Save and deploy/restart the Pod.
 
 ---
 
-## How the Script Works
-* **Idempotent & Persistent:** Everything is installed inside `/workspace/Ruach_Studio`. When you stop and restart your Pod later, the script skips cloning, virtual environment setup, model downloads, and CUDA compilation, booting the web UI in seconds.
-* **Fixes `hf_transfer` Small-File Errors:** Automatically sets `HF_HUB_ENABLE_HF_TRANSFER=0` so small metadata files (`LICENSE`, `NOTICE.md`) download cleanly without Hugging Face transfer errors.
-* **Starts Both Services:** Launches `heresy-lab` (port `41870` internally, required for the Librarian and Forge features) alongside the main `yue-server` web interface (`RUACH_ALLOW_PUBLIC=1` on port `7777`).
+## 4. Features & Customization
 
-## Custom LoRAs & Audio Covers
-* **Audio Covers:** Upload an audio or MIDI reference track directly in the Studio UI; `SheetSage2` and `MERT-v2` are pre-installed to transcribe melody and chords into your new cover.
-* **Custom LoRAs:** Place any `.safetensors` LoRA file inside its own subfolder under `/workspace/Ruach_Studio/loras/<lora-name>/` and refresh the browser page.
+* **Audio-to-Song Covers:** Upload an audio or MIDI reference in the Studio interface. The built-in `SheetSage2` + `MERT-v2` transcriber extracts melody and harmony, allowing `YuE2-RS-FTW-4.6B` to re-arrange and re-sing the track in your chosen style and lyrics.
+* **Custom LoRAs:** Place each `.safetensors` LoRA file inside its own subfolder under `/workspace/Ruach_Studio/loras/<your-lora-name>/` (uploadable via JupyterLab on port `8888`) and refresh the Studio web page.
+* **License Notice:** Ruach Studio software is licensed under **AGPL**, while the underlying YuE2 / RS model weights carry **CC BY-NC-SA 4.0** (non-commercial) terms.
