@@ -1,63 +1,67 @@
 #!/usr/bin/env bash
-# ==============================================================================
-# Ruach Studio Automated Setup & Launcher for RunPod (CUDA 12.8 / RTX 3090/4090)
-# Repository: https://github.com/rico-hariara/Run-Ruach-Studio-on-RunPod
-# ==============================================================================
 set -euo pipefail
 
-APP_DIR="/workspace/Ruach_Studio"
+# Base configuration
+REPO_URL="https://github.com/goldhub/Ruach_Studio.git" # Change if using a custom fork
+WORKDIR="/workspace/Ruach_Studio"
+QUANT="${QUANT:-BF16}"                 # Options: BF16, Q8_0, Q6_K, Q5_K_M
+FETCH_FULL_YUE2="${FETCH_FULL_YUE2:-0}" # Set to 1 to download the full YuE2 bundle via fetch-models.sh
 
-echo "=== [1/5] Checking and installing system dependencies ==="
-apt-get update -qq
-apt-get install -y -qq git ninja-build python3.12-venv ffmpeg curl
-
-echo "=== [2/5] Cloning or updating Ruach Studio in /workspace ==="
+echo "=== [1/5] Preparing workspace & dependencies ==="
 mkdir -p /workspace
-if [ ! -d "$APP_DIR/.git" ]; then
-    git clone https://github.com/igrbible/Ruach_Studio.git "$APP_DIR"
-fi
-cd "$APP_DIR"
+cd /workspace
 
-echo "=== [3/5] Setting up Python virtual environment (.venv) ==="
-if [ ! -d "$APP_DIR/.venv" ]; then
-    ./lab/install-venv.sh
-fi
-
-echo "=== [4/5] Downloading models (HF_HUB_ENABLE_HF_TRANSFER=0 with auto-retry) ==="
-export HF_HUB_ENABLE_HF_TRANSFER=0
-
-# Retry helper to recover smoothly from temporary Hugging Face rate limits
-fetch_with_retry() {
-    local args=("$@")
-    for attempt in 1 2; do
-        if yes | ./fetch-models.sh "${args[@]}"; then
-            break
-        fi
-        echo "Download interrupted or rate-limited (attempt $attempt/2). Retrying in 10s..."
-        sleep 10
-    done
-}
-
-# Core models (~16.3 GB: YuE2-RS-FTW-4.6B-Q8_0, YuE2-3B-BF16, VAE-RS-x3, SheetSage2 + MERT-v2)
-fetch_with_retry
-
-# Optional: Download official LoRA collection (~1.5 GB) when WITH_LORAS=1
-if [ "${WITH_LORAS:-0}" = "1" ]; then
-    echo "=== Downloading official Ruach Studio LoRA pack ==="
-    fetch_with_retry --only loras
+if [ ! -d "$WORKDIR/.git" ]; then
+    git clone "$REPO_URL" "$WORKDIR"
+else
+    cd "$WORKDIR"
+    git pull --ff-only || true
 fi
 
-# Optional: Download all feature packs (~45 GB total: Whisper, Stems, Stemmers, Upscale, NAM, LoRAs)
-if [ "${WITH_ALL_PACKS:-0}" = "1" ]; then
-    echo "=== Downloading all optional feature packs (Whisper, Stems, Upscale, NAM, LoRAs) ==="
-    fetch_with_retry --only whisper,stems,stemmers,upscale,nam,loras
+cd "$WORKDIR"
+
+echo "=== [2/5] Building Ruach Studio & CUDA engine ==="
+if [ -f "./build.sh" ]; then
+    bash ./build.sh
 fi
 
-echo "=== [5/5] Building CUDA engine (if not built yet) & starting services ==="
-if [ ! -f "$APP_DIR/build/build/yue-server" ]; then
-    ./build.sh --server --no-restart
+echo "=== [3/5] Checking & downloading required GGUF models ==="
+YUE2_MODEL="models/engine/yue2/YuE2-3B-${QUANT}.gguf"
+VAE_MODEL="models/engine/vae/YuE2-Vae-F32.gguf"
+
+if [ ! -s "$YUE2_MODEL" ] || [ ! -s "$VAE_MODEL" ]; then
+    # Remove empty or corrupted files left over from failed downloads
+    [ ! -s "$YUE2_MODEL" ] && rm -f "$YUE2_MODEL"
+    [ ! -s "$VAE_MODEL" ] && rm -f "$VAE_MODEL"
+
+    if [ "$FETCH_FULL_YUE2" = "1" ]; then
+        bash ./fetch-models.sh --quant "$QUANT" --yes
+    else
+        bash ./download-models.sh --quant "$QUANT"
+    fi
+else
+    echo "Models already present: $YUE2_MODEL & $VAE_MODEL"
 fi
 
-echo "=== Starting heresy-lab (port 41870) and Ruach Studio Web UI (port 7777) ==="
-./lab/start-lab.sh start
-exec env RUACH_ALLOW_PUBLIC=1 ./start.sh
+echo "=== [4/5] Configuring RunPod proxy host & cleaning stale processes ==="
+# Automatically whitelist the RunPod proxy domain to avoid 'Refused GET /' host-header blocks
+if [ -n "${RUNPOD_POD_ID:-}" ]; then
+    PROXY_HOST="${RUNPOD_POD_ID}-7777.proxy.runpod.net"
+    if [ -n "${RUACH_HOSTS:-}" ]; then
+        export RUACH_HOSTS="${RUACH_HOSTS},${PROXY_HOST}"
+    else
+        export RUACH_HOSTS="${PROXY_HOST}"
+    fi
+    echo "Allowed RunPod Proxy Host: $RUACH_HOSTS"
+else
+    echo "Warning: RUNPOD_POD_ID not detected. Set RUACH_HOSTS manually if accessing via reverse proxy."
+fi
+
+# Stop any stale processes holding port 41870 or 7777
+pkill -f "heresy-lab" 2>/dev/null || true
+pkill -f "yue-server" 2>/dev/null || true
+sleep 1
+
+echo "=== [5/5] Starting heresy-lab (port 41870) and Ruach Studio Web UI (port 7777) ==="
+cd "$WORKDIR"
+exec ./start.sh
