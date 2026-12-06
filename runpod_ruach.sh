@@ -1,67 +1,37 @@
+cat <<'EOF' > "$AUTOSTART_SCRIPT"
 #!/usr/bin/env bash
-set -euo pipefail
+set -e
 
-# Base configuration
-REPO_URL="https://github.com/goldhub/Ruach_Studio.git" # Change if using a custom fork
 WORKDIR="/workspace/Ruach_Studio"
-QUANT="${QUANT:-BF16}"                 # Options: BF16, Q8_0, Q6_K, Q5_K_M
-FETCH_FULL_YUE2="${FETCH_FULL_YUE2:-0}" # Set to 1 to download the full YuE2 bundle via fetch-models.sh
+LOG_FILE="/workspace/ruach_studio.log"
 
-echo "=== [1/5] Preparing workspace & dependencies ==="
-mkdir -p /workspace
-cd /workspace
-
-if [ ! -d "$WORKDIR/.git" ]; then
-    git clone "$REPO_URL" "$WORKDIR"
-else
-    cd "$WORKDIR"
-    git pull --ff-only || true
+# Resolve Pod ID from RUNPOD_POD_ID or container HOSTNAME
+POD_ID="${RUNPOD_POD_ID:-${HOSTNAME:-}}"
+if [ -n "$POD_ID" ]; then
+    PROXY_HOST="${POD_ID}-7777.proxy.runpod.net"
+    case ",${RUACH_HOSTS:-}," in
+        *,"$PROXY_HOST",*) ;;
+        *) export RUACH_HOSTS="${RUACH_HOSTS:+${RUACH_HOSTS},}${PROXY_HOST}" ;;
+    esac
 fi
 
 cd "$WORKDIR"
 
-echo "=== [2/5] Building Ruach Studio & CUDA engine ==="
-if [ -f "./build.sh" ]; then
-    bash ./build.sh
-fi
-
-echo "=== [3/5] Checking & downloading required GGUF models ==="
-YUE2_MODEL="models/engine/yue2/YuE2-3B-${QUANT}.gguf"
-VAE_MODEL="models/engine/vae/YuE2-Vae-F32.gguf"
-
-if [ ! -s "$YUE2_MODEL" ] || [ ! -s "$VAE_MODEL" ]; then
-    # Remove empty or corrupted files left over from failed downloads
-    [ ! -s "$YUE2_MODEL" ] && rm -f "$YUE2_MODEL"
-    [ ! -s "$VAE_MODEL" ] && rm -f "$VAE_MODEL"
-
-    if [ "$FETCH_FULL_YUE2" = "1" ]; then
-        bash ./fetch-models.sh --quant "$QUANT" --yes
-    else
-        bash ./download-models.sh --quant "$QUANT"
-    fi
+# Start heresy-lab (port 41870) if not already running
+if ! curl -sf http://127.0.0.1:41870/health >/dev/null 2>&1; then
+    echo "[$(date)] Starting heresy-lab (port 41870)..." >> "$LOG_FILE"
+    ./lab/start-lab.sh >> "$LOG_FILE" 2>&1 || true
 else
-    echo "Models already present: $YUE2_MODEL & $VAE_MODEL"
+    echo "[$(date)] heresy-lab is already healthy on port 41870." >> "$LOG_FILE"
 fi
 
-echo "=== [4/5] Configuring RunPod proxy host & cleaning stale processes ==="
-# Automatically whitelist the RunPod proxy domain to avoid 'Refused GET /' host-header blocks
-if [ -n "${RUNPOD_POD_ID:-}" ]; then
-    PROXY_HOST="${RUNPOD_POD_ID}-7777.proxy.runpod.net"
-    if [ -n "${RUACH_HOSTS:-}" ]; then
-        export RUACH_HOSTS="${RUACH_HOSTS},${PROXY_HOST}"
-    else
-        export RUACH_HOSTS="${PROXY_HOST}"
-    fi
-    echo "Allowed RunPod Proxy Host: $RUACH_HOSTS"
-else
-    echo "Warning: RUNPOD_POD_ID not detected. Set RUACH_HOSTS manually if accessing via reverse proxy."
+# Start Ruach Studio / yue-server (port 7777) if not already running
+if pgrep -f "yue-server" >/dev/null 2>&1; then
+    echo "[$(date)] yue-server is already running." >> "$LOG_FILE"
+    exit 0
 fi
 
-# Stop any stale processes holding port 41870 or 7777
-pkill -f "heresy-lab" 2>/dev/null || true
-pkill -f "yue-server" 2>/dev/null || true
-sleep 1
-
-echo "=== [5/5] Starting heresy-lab (port 41870) and Ruach Studio Web UI (port 7777) ==="
-cd "$WORKDIR"
-exec ./start.sh
+echo "[$(date)] Starting Ruach Studio (RUACH_HOSTS=${RUACH_HOSTS:-unset})..." >> "$LOG_FILE"
+nohup ./start.sh >> "$LOG_FILE" 2>&1 &
+EOF
+chmod +x "$AUTOSTART_SCRIPT"
