@@ -19,6 +19,10 @@ export CUDA_HOME="${RUACH_CUDA_HOME:-/usr/local/cuda-12.8}"
 export PATH="$CUDA_HOME/bin:$HOME/.local/bin:$PATH"
 export LD_LIBRARY_PATH="$CUDA_HOME/lib64${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 
+# RunPod sets HF_HUB_ENABLE_HF_TRANSFER=1 globally, which crashes Ruach Studio's
+# pinned huggingface_hub in .venv when hf_transfer is not installed.
+export HF_HUB_ENABLE_HF_TRANSFER=0
+
 log() {
     printf '[%s] %s\n' "$(date -u '+%Y-%m-%d %H:%M:%S UTC')" "$*" | tee -a "$LOG_FILE"
 }
@@ -73,14 +77,14 @@ if [ -f "./fetch-models.sh" ]; then
 
     if [ "$WITH_ALL_PACKS" = "1" ]; then
         log "Downloading full model & feature pack suite (--all)..."
-        bash ./fetch-models.sh "${QUANT_ARGS[@]}" --all --yes 2>&1 | tee -a "$LOG_FILE"
+        HF_HUB_ENABLE_HF_TRANSFER=0 bash ./fetch-models.sh "${QUANT_ARGS[@]}" --all --yes 2>&1 | tee -a "$LOG_FILE"
     else
         log "Downloading core models (YuE2, VAE, SheetSage2 + MERT-v2)..."
-        bash ./fetch-models.sh "${QUANT_ARGS[@]}" --yes 2>&1 | tee -a "$LOG_FILE"
+        HF_HUB_ENABLE_HF_TRANSFER=0 bash ./fetch-models.sh "${QUANT_ARGS[@]}" --yes 2>&1 | tee -a "$LOG_FILE"
 
         if [ "$WITH_LORAS" = "1" ]; then
             log "Downloading LoRA pack (--only loras)..."
-            bash ./fetch-models.sh --only loras --yes 2>&1 | tee -a "$LOG_FILE"
+            HF_HUB_ENABLE_HF_TRANSFER=0 bash ./fetch-models.sh --only loras --yes 2>&1 | tee -a "$LOG_FILE"
         fi
     fi
 else
@@ -99,6 +103,7 @@ LOCK_DIR="/workspace/.ruach_state/autostart.lock"
 export CUDA_HOME="${RUACH_CUDA_HOME:-/usr/local/cuda-12.8}"
 export PATH="$CUDA_HOME/bin:$HOME/.local/bin:$PATH"
 export LD_LIBRARY_PATH="$CUDA_HOME/lib64${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+export HF_HUB_ENABLE_HF_TRANSFER=0
 
 mkdir -p "$(dirname "$LOCK_DIR")"
 if ! mkdir "$LOCK_DIR" 2>/dev/null; then
