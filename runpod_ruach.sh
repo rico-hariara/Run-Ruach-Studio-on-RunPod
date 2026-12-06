@@ -124,7 +124,7 @@ fi
 cd "$WORKDIR" || exit 0
 
 if [ -f "./lab/start-lab.sh" ] && ! curl -sf http://127.0.0.1:41870/health >/dev/null 2>&1; then
-    if ! pgrep -f "start-lab\.sh|heresy-lab|lab\.py" >/dev/null 2>&1; then
+    if ! pgrep -f "$WORKDIR/lab/start-lab\.sh|$WORKDIR/lab/lab\.py|heresy-lab" >/dev/null 2>&1; then
         printf '[%s] Starting heresy-lab...\n' "$(date -u '+%Y-%m-%d %H:%M:%S UTC')" >> "$LOG_FILE"
         nohup bash ./lab/start-lab.sh >> "$LOG_FILE" 2>&1 &
     fi
@@ -157,8 +157,8 @@ if [ -f /root/.bashrc ]; then
 fi
 
 echo "=== [5/5] Starting services cleanly ==="
-pkill -f "[h]eresy-lab|lab\.py|start-lab\.sh" 2>/dev/null || true
-pkill -f "[y]ue-server|start\.sh" 2>/dev/null || true
+pkill -f "$WORKDIR/lab/start-lab\.sh|$WORKDIR/lab/lab\.py|heresy-lab" 2>/dev/null || true
+pkill -f "$WORKDIR/start\.sh|$WORKDIR/build/.*/yue-server|[y]ue-server" 2>/dev/null || true
 sleep 2
 
 bash "$AUTOSTART_SCRIPT"
