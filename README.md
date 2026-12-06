@@ -81,3 +81,14 @@ The script installs `/workspace/autostart_ruach.sh` and hooks it into `/post_sta
   ```
 * **Song Covers from Audio:** Upload an audio or MIDI input in the Studio to transcribe melody/chords with `SheetSage2` + `MERT-v2` and re-arrange with your lyrics and style prompt.
 * **Custom LoRAs:** Place custom `.safetensors` LoRAs under `/workspace/Ruach_Studio/loras/<your-lora-name>/` and refresh the Studio UI.
+
+---
+
+## 5. Credits & Acknowledgments
+
+This repository provides an automated RunPod deployment wrapper. Full credit for the software, fine-tunes, and underlying AI models belongs to their respective creators:
+
+* **[Ruach Studio](https://github.com/igrbible/Ruach_Studio)** by **igrbible** (Viktor & contributors) — The all-in-one local AI music workstation, `yue2.cpp` integration, `YuE2-RS-FTW-4.6B` / `RS-TW` / `RS-FW` fine-tunes, `YuE2-VAE-RS-x3` decoder, and `heresy-lab` backend (licensed under **AGPL-3.0**; see upstream `LICENSE` and `MODEL_LICENSE` for details).
+* **[YuE / YuE2 (M-A-P — Multimodal Art Projection)](https://huggingface.co/m-a-p)** — Original open-source foundation song generation models (licensed under **CC BY-NC 4.0** with individual creator permissions; refer to upstream `MODEL_LICENSE`).
+* **[Serveurperso](https://huggingface.co/Serveurperso)** — GGUF quantization work for YuE2 models.
+* **Transcriber & Audio Ecosystem** — **SheetSage2**, **MERT-v2**, **Whisper** (`whisper-large-v3`), **BS-Roformer / HTDemucs**, and **UniverSR** contributors whose models power the Studio's transcription, stem separation, and audio restoration pipelines.
