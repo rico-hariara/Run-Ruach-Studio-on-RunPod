@@ -1,3 +1,4 @@
+cat <<'SCRIPT' > /workspace/runpod_ruach.sh
 #!/usr/bin/env bash
 set -euo pipefail
 
@@ -92,3 +93,5 @@ bash "$AUTOSTART_SCRIPT"
 sleep 2
 
 echo "Done. Check status with: ss -tulpn | grep -E '41870|7777' && tail -n 20 $LOG_FILE"
+SCRIPT
+chmod +x /workspace/runpod_ruach.sh && bash /workspace/runpod_ruach.sh
